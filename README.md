@@ -1,9 +1,9 @@
 ﻿# Laporan Resmi Praktikum Modul 5: Operation Geofront (Kelompok K-39)
 
-| Nama | NRP | Pembagian Tugas |
-| :--- | :--- | :--- |
-| Asfia Fahmisan | 5027251043 | Soal 1 sampai 10 (Babak 1 dan Sabotase Routing/NAT) |
-| Muhammad Atallah Mas'udi | 5027251071 | Soal 11 sampai 20 (Hardening MAGI, Zona Sensitif, dan Uji Pemulihan) |
+| Nama | NRP | Pengerjaan | 
+|---|---|---|
+| Asfia Fahmisan | 5027251043 |1-10 |
+| Muhammad Atallah Mas'udi | 5027251071 |11-20| 
 
 ## Daftar Isi
 
