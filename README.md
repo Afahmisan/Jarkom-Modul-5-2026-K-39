@@ -286,41 +286,274 @@ Aturan SNAT palsu di `Misato` dihapus lewat [scripts/soal10_fix_misato.sh](scrip
 > Status: Bagian ini dikerjakan oleh Muhammad Atallah Mas'udi (`5027251071`). Struktur di bawah disiapkan agar penamaan script, penjelasan, dan bukti screenshot seragam dengan Bagian 1.
 
 ### Soal 11: Casper Jadi Hantu
-- Status: Belum dikerjakan.
-- Ringkasan target: Blokir semua ping masuk ke `Magi-Casper` (`10.83.4.58`), izinkan `Magi-Casper` ping keluar, dan pastikan TCP 5000 tetap hidup.
+
+Pada `Magi-Casper` (`10.83.4.58`), ping masuk dibuang di chain `INPUT`. Aturan dipasang di host Casper agar berlaku juga untuk `Magi-Balthasar` yang satu switch (lalu lintas satu LAN tidak melewati router). Konfigurasi: [soal11-magi-casper-fw.sh](scripts/soal11/soal11-magi-casper-fw.sh); listener TCP 5000: [soal11-magi-casper-listener.sh](scripts/soal11/soal11-magi-casper-listener.sh) (log `/tmp/nc_5000.log`).
+
+```bash
+iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+```
+
+Hanya `echo-request` (type 8) yang dibuang, sehingga ping keluar Casper tetap menerima `echo-reply`, dan TCP 5000 tetap diizinkan.
+
+| Penguji | Tujuan | Hasil |
+| :--- | :--- | :--- |
+| Balthasar | Ping Casper | Gagal, meski satu switch |
+| Lilith | Ping Casper | Gagal |
+| Casper | Ping Balthasar dan Lilith | Berhasil |
+| Lilith | TCP 5000 Casper | Berhasil |
+
+Script uji: [Casper](scripts/soal11/soal11-magi-casper-uji.sh), [Balthasar](scripts/soal11/soal11-magi-balthasar-uji.sh), [Lilith](scripts/soal11/soal11-lilith-uji.sh). Terminal Casper menunjukkan ping keluar **0% loss** dan rule `DROP icmptype 8` mengenai **6 paket**. Bukti listener aktif dan ping masuk dari kedua klien masih perlu dilampirkan.
+
+<!-- Screenshot: images/soal11_casper_ping_keluar.png, soal11_balthasar_ping_gagal.png, soal11_lilith_ping_tcp.png -->
+
+---
 
 ### Soal 12: Sabotase Hardening di Casper (`break_fw.sh`)
-- Status: Belum dikerjakan.
-- Ringkasan target: Jalankan `break_fw.sh` tanpa membaca isinya, perbaiki akses `apt-get update` dan TCP 5000 dari `Unit-00` dengan tetap mempertahankan policy `INPUT DROP` dan blokir ping masuk.
+
+Script sabotase: [soal12-magi-casper-break-fw.sh](scripts/soal12/soal12-magi-casper-break-fw.sh) (di Casper: `/root/break_fw.sh`). Kondisi rusak direkam dengan [soal12-magi-casper-audit.sh](scripts/soal12/soal12-magi-casper-audit.sh) (`iptables-save` ke `/root/soal12-rusak.rules`).
+
+| Konfigurasi sabotase | Dampak |
+| :--- | :--- |
+| `INPUT -p icmp -j DROP` | Semua ICMP masuk dibuang, termasuk echo-reply untuk ping Casper |
+| Tanpa `ESTABLISHED,RELATED` | Balasan koneksi keluar ditolak policy INPUT DROP |
+| `OUTPUT -p udp --dport 53 -j DROP` | DNS terblokir |
+| INPUT DROP tanpa izin TCP 5000 | Unit-00 tidak dapat mengakses layanan |
+
+Policy `INPUT DROP` dipertahankan. [soal12-magi-casper-hardening.sh](scripts/soal12/soal12-magi-casper-hardening.sh) mengganti seluruh tabel filter (rule DNS di OUTPUT ikut hilang):
+
+```bash
+iptables-restore <<'RULES'
+*filter
+:INPUT DROP [0:0]
+:FORWARD DROP [0:0]
+:OUTPUT ACCEPT [0:0]
+-A INPUT -i lo -j ACCEPT
+-A INPUT -p icmp --icmp-type echo-request -j DROP
+-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+-A INPUT -p tcp --dport 5000 -m conntrack --ctstate NEW -j ACCEPT
+COMMIT
+RULES
+```
+
+Verifikasi dengan [uji Casper](scripts/soal12/soal12-magi-casper-uji.sh) dan [uji Unit-00](scripts/soal12/soal12-unit-00-uji.sh): policy INPUT tetap DROP, ping 8.8.8.8 dan `apt-get update` berhasil, Unit-00 ke TCP 5000 berhasil (pesan di `/tmp/nc_5000.log`), ping masuk tetap gagal. Analisis diturunkan dari kode; keluaran terminal sebelum/sesudah pemulihan masih perlu dilampirkan.
+
+<!-- Screenshot: images/soal12_casper_rusak.png, soal12_casper_pulih.png, soal12_unit00_tcp.png -->
+
+---
 
 ### Soal 13: Brankas Balthasar
-- Status: Belum dikerjakan.
-- Ringkasan target: Hanya `Magi-Casper` dan kelompok Pilot yang boleh mengakses TCP 5000 dan 5001 di `Magi-Balthasar`; node lain langsung ditolak (`REJECT`) seketika.
+
+TCP 5000 dan 5001 pada `Magi-Balthasar` (`10.83.4.59`) dibatasi lewat [soal13-magi-balthasar-fw.sh](scripts/soal13/soal13-magi-balthasar-fw.sh), dipasang di host agar `Magi-Melchior` (satu switch) juga terkena. Sumber yang diizinkan: Casper `10.83.4.58`, Unit-01 `10.83.4.66`, Unit-02 `10.83.4.67`, Unit-00 `10.83.4.68`, Sachiel `10.83.3.130`.
+
+```bash
+iptables -A INPUT -p tcp -m multiport --dports 5000,5001 -j MAGI_PORTS
+iptables -A MAGI_PORTS -s 10.83.4.58 -j ACCEPT   # + 10.83.4.66, .67, .68, 10.83.3.130
+iptables -A MAGI_PORTS -p tcp -j REJECT --reject-with tcp-reset
+```
+
+`tcp-reset` menolak seketika tanpa timeout. `-p tcp` wajib pada rule REJECT; tanpanya muncul `RULE_APPEND failed (Invalid argument)`. Lalu lintas selain kedua port tetap ACCEPT.
+
+Listener: [soal13-magi-balthasar-listener.sh](scripts/soal13/soal13-magi-balthasar-listener.sh). Uji per port memakai `nc.traditional -nzv -w 3 10.83.4.59 "$PORT"` dari [Unit-01](scripts/soal13/soal13-unit-01-uji.sh), [Casper](scripts/soal13/soal13-magi-casper-uji.sh), [Lilith](scripts/soal13/soal13-lilith-uji.sh), dan [Melchior](scripts/soal13/soal13-magi-melchior-uji.sh).
+
+Terminal menunjukkan kedua port **LISTEN**, Unit-00 berhasil (`exit=0`), ping internet Balthasar **0% loss**, serta **8 paket ACCEPT dari Unit-01** dan **4 paket REJECT**. Penolakan seketika untuk Lilith dan Melchior perlu dibuktikan lewat screenshot. Bukti akhir: [soal13-magi-balthasar-bukti.sh](scripts/soal13/soal13-magi-balthasar-bukti.sh).
+
+<!-- Screenshot: images/soal13_unit01_berhasil.png, soal13_lilith_ditolak.png, soal13_melchior_ditolak.png, soal13_balthasar_counter.png -->
+
+---
 
 ### Soal 14: Jam Kunjungan Pen-Pen
-- Status: Belum dikerjakan.
-- Ringkasan target: Aturan berbasis waktu UTC (`-m time`) pada ping dan TCP 80 `Pen-Pen` sesuai tabel jadwal Pilot, Staf Geofront, Terduga Dummy System, dan Lainnya, dengan variabel `PILOT_START`, `PILOT_STOP`, `PILOT_DAYS`, `STAF_START`, dan `STAF_STOP`.
+
+Pada `Pen-Pen` (`10.83.3.194`), echo-request dan TCP 80 diarahkan ke chain `PEN_VISIT` ([soal14-pen-pen-fw.sh](scripts/soal14/soal14-pen-pen-fw.sh)). Listener HTTP membalas `Welcome to Pen-Pen` ([soal14-pen-pen-listener.sh](scripts/soal14/soal14-pen-pen-listener.sh)).
+
+| Kategori | Anggota | WIB | UTC |
+| :--- | :--- | :--- | :--- |
+| Pilot | Unit-01, Unit-02, Unit-00, Sachiel | Sen–Jum 08.00–16.00 | 01.00–09.00 |
+| Staf Geofront | Lilith, Adam | Setiap hari 17.00–23.00 | 10.00–16.00 |
+| Dummy System | Entry-Plug, Dummy-Plug, Spy | Tidak pernah | Selalu ditolak |
+| Lainnya | Node lain | Bebas | Tanpa batas |
+
+iptables `time` memakai UTC, dan jadwal disimpan sebagai variabel (`PILOT_START`, `PILOT_STOP`, `PILOT_DAYS`, `STAF_START`, `STAF_STOP`):
+
+```bash
+iptables -A PEN_PILOT -m time --timestart "$PILOT_START" --timestop "$PILOT_STOP" \
+    --weekdays "$PILOT_DAYS" -j ACCEPT
+iptables -A PEN_PILOT -j REJECT
+iptables -A PEN_STAF -m time --timestart "$STAF_START" --timestop "$STAF_STOP" -j ACCEPT
+iptables -A PEN_STAF -j REJECT
+```
+
+Dummy System ditolak sebelum cek jadwal, Lainnya diterima. Pembatas hanya untuk echo-request dan TCP 80, jadi listener 9000 (soal 17) tidak terpengaruh.
+
+Pada **Kamis, 26 November 2026 pukul 15.56.03 WIB** (`08.56.03 UTC`):
+
+| Penguji | Ping | TCP 80 | Kesesuaian |
+| :--- | :--- | :--- | :--- |
+| Unit-01 | Berhasil, 0% loss | `Welcome to Pen-Pen`, `exit=0` | Dalam jam Pilot |
+| Lilith | Ditolak | `Connection refused`, `exit=1` | Belum jam Staf |
+| Spy | Ditolak | `Connection refused`, `exit=1` | Selalu ditolak |
+
+Agar dua kondisi bisa diuji tanpa mengubah jam sistem, script punya mode `bash /root/soal14-pen-pen-fw.sh cocok|tidak|asli` (jadwal cocok sepanjang hari / interval 1 detik 12 jam dari sekarang / jadwal asli). Uji dengan [Unit-01](scripts/soal14/soal14-unit-01-uji.sh), [Lilith](scripts/soal14/soal14-lilith-uji.sh), [Spy](scripts/soal14/soal14-spy-uji.sh), [Melchior](scripts/soal14/soal14-magi-melchior-uji.sh). Mode `cocok`: Unit-01/Lilith diizinkan; `tidak`: keduanya ditolak; Spy selalu ditolak; Melchior selalu diizinkan. Hasil kedua mode perlu dilampirkan. Bukti: [soal14-pen-pen-bukti.sh](scripts/soal14/soal14-pen-pen-bukti.sh).
+
+<!-- Screenshot: images/soal14_jadwal_asli.png, soal14_jadwal_cocok.png, soal14_jadwal_tidak.png, soal14_lainnya.png -->
+
+---
 
 ### Soal 15: Banjir Ping di Tokyo3-Core
-- Status: Belum dikerjakan.
-- Ringkasan target: Rate limit ICMP echo-request masuk ke `Tokyo3-Core` maksimal 5 ping per detik dan drop kelebihannya tanpa mengganggu ping normal maupun ping keluar dari `Tokyo3-Core`.
+
+Pembatasan di `Tokyo3-Core` (`10.83.4.106`) lewat [soal15-tokyo3-core-fw.sh](scripts/soal15/soal15-tokyo3-core-fw.sh); hanya echo-request masuk yang diarahkan ke `PING_NERV`:
+
+```bash
+iptables -A INPUT -p icmp --icmp-type echo-request -j PING_NERV
+iptables -A PING_NERV -m limit --limit 5/second --limit-burst 1 -j ACCEPT
+iptables -A PING_NERV -j DROP
+```
+
+Modul `limit` (token bucket) menerima rata-rata **5 paket/detik**; sisanya jatuh ke DROP. Ping keluar Tokyo3-Core dan echo-reply-nya tidak terkena pembatas ini.
+
+Dari Lilith, [soal15-lilith-uji.sh](scripts/soal15/soal15-lilith-uji.sh) membandingkan `ping -i 0.1 -c 50 -W 1 10.83.4.106` (rapat) dan `ping -i 3 -c 5 -W 1 10.83.4.106` (lambat). Di Tokyo3-Core, [soal15-tokyo3-core-bukti.sh](scripts/soal15/soal15-tokyo3-core-bukti.sh) menampilkan counter dan ping keluar. Target: ping rapat kehilangan sebagian paket dan counter DROP naik; ping lambat tanpa loss; ping keluar tetap berhasil.
+
+Hook `icmptype 8` ke `PING_NERV` tercatat mengenai **55 paket**, tetapi bukti persentase loss, counter DROP, dan ping keluar masih perlu dilampirkan.
+
+<!-- Screenshot: images/soal15_lilith_ping_cepat.png, soal15_lilith_ping_lambat.png, soal15_tokyo3_counter.png -->
+
+---
 
 ### Soal 16: Port Scan Detection dari Dummy-Plug
-- Status: Belum dikerjakan.
-- Ringkasan target: Catat (`LOG` prefix `SCAN-NERV:`) lalu tolak seketika (`REJECT`) koneksi TCP dari `Dummy-Plug` ke port 22, 23, dan 3306 di `Tokyo3-Core`, sementara port 80 dan 8080 tetap dapat diakses.
+
+TCP dari `Dummy-Plug` (`10.83.4.51`) ke port **22, 23, 3306** pada Tokyo3-Core dicatat dan ditolak ([soal16-tokyo3-core-scan.sh](scripts/soal16/soal16-tokyo3-core-scan.sh)) tanpa menghapus chain soal 15.
+
+```bash
+iptables -A SCAN_NERV -j LOG --log-prefix 'SCAN-NERV:'
+iptables -A SCAN_NERV -p tcp -j REJECT --reject-with tcp-reset
+iptables -I INPUT 1 -s 10.83.4.51 -p tcp -m multiport --dports 22,23,3306 -j SCAN_NERV
+```
+
+LOG tidak menghentikan pemrosesan, jadi diikuti REJECT (TCP RST). Script memakai `iptables -C` agar hook tidak ganda, dan `-p tcp` pada REJECT diperlukan (seperti soal 13). Port 80 (`Welcome to Tokyo3-Core`) dan 8080 (`syifa imutz`) dinyalakan lewat [soal16-tokyo3-core-listener.sh](scripts/soal16/soal16-tokyo3-core-listener.sh).
+
+Hasil [soal16-dummy-plug-uji.sh](scripts/soal16/soal16-dummy-plug-uji.sh): port 22, 23, 3306 → `Connection refused` dalam 0,002–0,003 detik (`exit=1`); port 80 dan 8080 menjawab normal. [soal16-tokyo3-core-bukti.sh](scripts/soal16/soal16-tokyo3-core-bukti.sh) menunjukkan **LOG 3 paket/180 byte** (prefix `SCAN-NERV:`) dan **REJECT 3 paket/180 byte**; counter dipakai karena log kernel bisa tidak terlihat dari container. Uji klien lain: [soal16-lilith-uji.sh](scripts/soal16/soal16-lilith-uji.sh) (screenshot perlu dilampirkan).
+
+<!-- Screenshot: images/soal16_dummy_plug_test.png, soal16_scan_counter.png, soal16_lilith_normal.png -->
+
+---
 
 ### Soal 17: Pengalihan Paket TCP di Fuyutsuki
-- Status: Belum dikerjakan.
-- Ringkasan target: Alihkan koneksi TCP dari `Magi-Casper` ke `Zeruel` agar sampai di `Pen-Pen` secara transparan (DNAT + SNAT di `Fuyutsuki`, ping tidak dialihkan), lalu tunjukkan tabel `conntrack`.
+
+Fuyutsuki (gateway Switch-Terminal; `eth1` `10.83.4.57/29` ke Terminal, `eth2` `10.83.4.161/30` ke Pen-Pen) mengalihkan TCP dari `Magi-Casper` (`10.83.4.58`) ke `Zeruel` (`10.83.4.82`) menuju `Pen-Pen` (`10.83.3.194`). Konfigurasi: [soal17-fuyutsuki-nat.sh](scripts/soal17/soal17-fuyutsuki-nat.sh).
+
+```bash
+iptables -t nat -A NERV17_PRE -i eth1 -s 10.83.4.58 -d 10.83.4.82 -p tcp \
+    -j DNAT --to-destination 10.83.3.194
+iptables -t nat -A NERV17_POST -o eth2 -s 10.83.4.58 -d 10.83.3.194 -p tcp \
+    -m conntrack --ctorigdst 10.83.4.82 -j SNAT --to-source 10.83.4.161
+```
+
+DNAT mengubah tujuan ke Pen-Pen (port tetap). SNAT dibatasi pada koneksi yang tujuan aslinya Zeruel agar balasan kembali lewat Fuyutsuki; Casper melihat balasan berasal dari Zeruel. Koneksi langsung Casper ke Pen-Pen dan ping tidak terkena rule ini.
+
+Listener 9000: [Pen-Pen](scripts/soal17/soal17-pen-pen-listener.sh), [Zeruel](scripts/soal17/soal17-zeruel-listener.sh); log dikosongkan dengan argumen `reset` ([log Pen-Pen](scripts/soal17/soal17-pen-pen-log.sh), [log Zeruel](scripts/soal17/soal17-zeruel-log.sh)). Dari Casper ([soal17-magi-casper-uji.sh](scripts/soal17/soal17-magi-casper-uji.sh)):
+
+```bash
+printf 'BUKTI-SOAL17-DARI-CASPER\n' | nc.traditional -n -w 3 -q 1 10.83.4.82 9000
+ping -c 3 -W 1 10.83.4.82
+```
+
+Di Fuyutsuki ([soal17-fuyutsuki-bukti.sh](scripts/soal17/soal17-fuyutsuki-bukti.sh)): `conntrack -L -p tcp -s 10.83.4.58 -d 10.83.4.82` serta `iptables -t nat -vnL NERV17_PRE` / `NERV17_POST`. Target: pesan hanya di log Pen-Pen (bukan Zeruel), ping berhasil, counter NAT naik, conntrack menunjukkan Casper → Zeruel dan balasan Pen-Pen → `10.83.4.161`. [Capture Casper](scripts/soal17/soal17-magi-casper-capture.sh) dapat menunjukkan SYN-ACK dari `10.83.4.82:9000`. Keluarannya belum tersedia, sehingga keberhasilan belum dinyatakan sebagai hasil terukur.
+
+<!-- Screenshot: images/soal17_casper_kirim.png, soal17_penpen_log.png, soal17_zeruel_log.png, soal17_fuyutsuki_conntrack.png, soal17_casper_balasan.png -->
+
+---
 
 ### Soal 18: Gerbang Monolith dan Radar di Shigeru
-- Status: Belum dikerjakan.
-- Ringkasan target: Firewall stateful berbasis arah interface masuk (`eth0`) di `Shigeru` untuk melindungi `Switch-Monolith` dan `Switch-Radar`, dengan pengecualian ping dari subnet `Switch-Terminal`.
+
+Zona sensitif: `Switch-Monolith` (`10.83.4.80/29`) dan `Switch-Radar` (`10.83.4.88/29`). Di Shigeru ([soal18-shigeru-fw.sh](scripts/soal18/soal18-shigeru-fw.sh)), semua FORWARD dari sisi Gendou (`eth0`) diarahkan ke `ZONA_NERV`:
+
+```bash
+iptables -A ZONA_NERV -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A ZONA_NERV -s 10.83.4.56/29 -p icmp --icmp-type echo-request -j ACCEPT
+iptables -A ZONA_NERV -j DROP
+iptables -I FORWARD 1 -i eth0 -j ZONA_NERV
+```
+
+Rule pertama mengizinkan balasan koneksi dari dalam zona, kedua memberi pengecualian ping bagi subnet Terminal, sisanya dibuang. Pencocokan arah `eth0` membuat subnet luar baru otomatis terkena pembatasan. Policy FORWARD ACCEPT tetap aman karena paket dari `eth0` selalu diputuskan di chain khusus, sedangkan paket yang dimulai dari Monolith/Radar tidak lewat `eth0`. Script memakai `iptables -C` agar hook tidak duplikat.
+
+Target uji: Casper (Terminal) berhasil ping Zeruel dan Radar-Array; Lilith (luar zona) gagal; Zeruel dan Radar-Array tetap bisa ping Lilith dan internet beserta balasannya. Script: [Casper](scripts/soal18/soal18-magi-casper-uji.sh), [Lilith](scripts/soal18/soal18-lilith-uji.sh), [Zeruel](scripts/soal18/soal18-zeruel-uji.sh), [Radar-Array](scripts/soal18/soal18-radar-array-uji.sh). Terminal diuji dengan ping karena TCP Casper ke Zeruel masih dipengaruhi soal 17.
+
+Hasil [soal18-shigeru-bukti.sh](scripts/soal18/soal18-shigeru-bukti.sh):
+
+| Aturan | Paket | Byte |
+| :--- | :--- | :--- |
+| FORWARD `eth0` → `ZONA_NERV` | 27 | 2268 |
+| ACCEPT `ESTABLISHED,RELATED` | 14 | 1176 |
+| ACCEPT echo-request Terminal | 4 | 336 |
+| DROP | 9 | 756 |
+
+Counter membuktikan ketiga jalur keputusan terpakai; screenshot ping tiap penguji diperlukan untuk menghubungkannya dengan asal dan tujuan.
+
+<!-- Screenshot: images/soal18_casper.png, soal18_lilith.png, soal18_zona_keluar.png, soal18_shigeru_counter.png -->
+
+---
 
 ### Soal 19: Isolasi Armisael Tanpa Menyentuh Armisael
-- Status: Belum dikerjakan.
-- Ringkasan target: Blokir seluruh lalu lintas masuk dan keluar `Armisael` (termasuk ke gateway dan `Zeruel` satu switch) tanpa mengonfigurasi dari dalam `Armisael`, sementara `Zeruel` tetap normal.
+
+Armisael (`10.83.4.83`) dan Zeruel (`10.83.4.82`) satu Switch-Monolith, sehingga blokir di Shigeru tidak memutus jalur langsung. Metode: **Suspend GNS3** pada kabel **Armisael ↔ Switch-Monolith**: di luar Armisael, berlaku dua arah, dan node tetap menyala untuk diperiksa lewat console. Ini isolasi link GNS3, bukan rule iptables di Armisael.
+
+Listener TCP 9000: [Armisael](scripts/soal19/soal19-armisael-listener.sh), [Zeruel](scripts/soal19/soal19-zeruel-listener.sh), [Lilith](scripts/soal19/soal19-lilith-listener.sh). Baseline ([Armisael](scripts/soal19/soal19-armisael-baseline.sh), [Zeruel](scripts/soal19/soal19-zeruel-uji.sh) `sebelum`): Armisael ke Zeruel serta Zeruel ke internet (TCP 53) dan Lilith (TCP 9000) semuanya berhasil, ping 0% loss.
+
+Setelah klik kanan kabel → **Suspend**, jalankan [soal19-armisael-uji.sh](scripts/soal19/soal19-armisael-uji.sh) dan ulangi uji Zeruel dengan `sesudah`:
+
+| Sumber | Tujuan | Target |
+| :--- | :--- | :--- |
+| Armisael | Internet, Zeruel, Lilith, gateway `10.83.4.81` | Gagal (ping dan TCP) |
+| Zeruel | Internet dan Lilith | Tetap berhasil |
+| Zeruel | Armisael | Gagal, membuktikan arah masuk diblokir |
+
+Keluaran sesudah Suspend dan gambar status link belum tersedia, sehingga baseline tidak boleh dianggap bukti isolasi. Listener Armisael seharusnya tetap LISTEN saat link disuspensi.
+
+<!-- Screenshot: images/soal19_listener.png, soal19_link_suspend.png, soal19_armisael_gagal.png, soal19_zeruel_normal.png, soal19_arah_masuk.png -->
+
+---
 
 ### Soal 20: Uji Kebakaran Geofront (Pemulihan Idempotent)
-- Status: Belum dikerjakan.
-- Ringkasan target: Uji `iptables-save`, flush iptables + hapus rute, lalu `iptables-restore` dan jalankan `/root/<nama>.sh` dua kali berturut-turut pada 3 node (minimal 1 router) dengan hasil jumlah baris `iptables -S` dan `iptables -t nat -S` identik.
+
+Node yang dipilih: **Fuyutsuki** (router), **Magi-Casper**, dan **Tokyo3-Core**. Firewall/NAT dan rute manual dipulihkan tanpa menghapus alamat interface maupun connected route.
+
+| Node | Script rute | Script pemasangan | Nama runtime |
+| :--- | :--- | :--- | :--- |
+| Fuyutsuki | [rute](scripts/soal20/soal20-fuyutsuki-rute.sh) | [siapkan](scripts/soal20/soal20-fuyutsuki-siapkan.sh) | `/root/fuyutsuki.sh` |
+| Magi-Casper | [rute](scripts/soal20/soal20-magi-casper-rute.sh) | [siapkan](scripts/soal20/soal20-magi-casper-siapkan.sh) | `/root/magi-casper.sh` |
+| Tokyo3-Core | [rute](scripts/soal20/soal20-tokyo3-core-rute.sh) | [siapkan](scripts/soal20/soal20-tokyo3-core-siapkan.sh) | `/root/tokyo3-core.sh` |
+
+Script `siapkan` menyimpan salinan lama sebelum memasang nama runtime. Rute memakai `ip route replace` agar eksekusi berulang tidak menduplikasi (contoh Fuyutsuki):
+
+```bash
+ip route replace default via 10.83.4.133 dev eth0
+ip route replace 10.83.3.192/27 via 10.83.4.162 dev eth2
+ip route replace 10.83.4.72/29 via 10.83.4.166 dev eth3
+```
+
+[soal20-uji-pemulihan.sh](scripts/soal20/soal20-uji-pemulihan.sh) dijalankan di tiap node (`bash /root/soal20-uji-pemulihan.sh fuyutsuki|magi-casper|tokyo3-core`, setelah `siapkan`) dengan urutan:
+
+1. Simpan rule (`iptables-save` ke `/root/<nama>.rules`) beserta keluaran awal filter, NAT, dan rute.
+2. Bersihkan rule dan user-defined chain pada `raw`, `mangle`, `nat`, `filter`, `security` (policy sementara ACCEPT).
+3. Hapus default route (di Fuyutsuki juga `10.83.3.192/27` dan `10.83.4.72/29`); connected route dipertahankan.
+4. Pulihkan dengan `iptables-restore` (tanpa `--noflush`) lalu `/root/<nama>.sh`.
+5. Simpan hasil putaran 1, ulangi untuk putaran 2, lalu bandingkan dengan kondisi awal dan antarputaran.
+
+File hasil berakhiran `.before.*`, `.r1.*`, `.r2.*`; arsip sesi di `/root/soal20-<nama>-<waktu>-<pid>/`. Perbandingan dibungkus pada skrip bukti ([Fuyutsuki](scripts/soal20/soal20-fuyutsuki-bukti.sh), [Casper](scripts/soal20/soal20-magi-casper-bukti.sh), [Tokyo3-Core](scripts/soal20/soal20-tokyo3-core-bukti.sh)), contoh Casper:
+
+```bash
+wc -l /root/magi-casper.r1.filter /root/magi-casper.r2.filter
+diff -u /root/magi-casper.r1.filter /root/magi-casper.r2.filter
+diff -u /root/magi-casper.r1.routes /root/magi-casper.r2.routes
+```
+
+Jumlah baris putaran 1 dan 2 harus sama pada node yang sama dan `diff` harus kosong. `LULUS STRUKTUR` hanya membandingkan struktur, sehingga dilanjutkan uji fungsi:
+
+| Node | Uji fungsi |
+| :--- | :--- |
+| Fuyutsuki | TCP Casper → Zeruel:9000 tetap diterima Pen-Pen; conntrack dan counter NAT terlihat |
+| Magi-Casper | Ping internet dan `apt-get update` berhasil; TCP 5000 dari Unit-00 berhasil; ping masuk ditolak |
+| Tokyo3-Core | Pembatas ping soal 15 bekerja; scan soal 16 ditolak dan dicatat; layanan 80/8080 menjawab |
+
+Berkas `.before.*`, `.r1.*`, `.r2.*`, dan `magi-casper.rules` sudah terlihat di console Casper, tetapi jumlah baris, hasil perbandingan ketiga node, dan uji fungsi belum dilampirkan, sehingga belum ada klaim bahwa seluruh pemulihan lulus.
+
+<!-- Screenshot: images/soal20_fuyutsuki_dua_putaran.png, soal20_casper_dua_putaran.png, soal20_tokyo3_dua_putaran.png, soal20_fungsi_pulih.png -->
