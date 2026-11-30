@@ -300,11 +300,17 @@ Hanya `echo-request` (type 8) yang dibuang, sehingga ping keluar Casper tetap me
 | Balthasar | Ping Casper | Gagal, meski satu switch |
 | Lilith | Ping Casper | Gagal |
 | Casper | Ping Balthasar dan Lilith | Berhasil |
-| Lilith | TCP 5000 Casper | Berhasil |
+| Lilith | TCP 5000 Casper | Belum didokumentasikan pada gambar terpilih |
 
-Script uji: [Casper](scripts/soal11/soal11-magi-casper-uji.sh), [Balthasar](scripts/soal11/soal11-magi-balthasar-uji.sh), [Lilith](scripts/soal11/soal11-lilith-uji.sh). Terminal Casper menunjukkan ping keluar **0% loss** dan rule `DROP icmptype 8` mengenai **6 paket**. Bukti listener aktif dan ping masuk dari kedua klien masih perlu dilampirkan.
+Script uji: [Casper](scripts/soal11/soal11-magi-casper-uji.sh), [Balthasar](scripts/soal11/soal11-magi-balthasar-uji.sh), [Lilith](scripts/soal11/soal11-lilith-uji.sh). Gambar `154801` memperlihatkan ping keluar Casper **0% loss**, rule `DROP icmptype 8` mengenai **6 paket**, dan TCP 5000 berstatus **LISTEN**. Panel Balthasar dan Lilith memperlihatkan ping ke Casper gagal. Listener yang aktif belum membuktikan koneksi TCP dari Lilith berhasil, sehingga pengujian tersebut masih perlu ditambahkan.
 
-<!-- Screenshot: images/soal11_casper_ping_keluar.png, soal11_balthasar_ping_gagal.png, soal11_lilith_ping_tcp.png -->
+#### Dokumentasi Pengujian
+
+![Casper dapat ping keluar, DROP mengenai 6 paket, dan TCP 5000 LISTEN; ping masuk dari Balthasar dan Lilith gagal](<images/Screenshot 2026-11-26 154801.png>)
+
+*Gambar 11.1. Casper dapat ping keluar, DROP mengenai 6 paket, dan TCP 5000 LISTEN; ping masuk dari Balthasar dan Lilith gagal (`154801`).*
+
+> **Bukti yang masih perlu dilengkapi:** Lilith berhasil mengakses TCP 5000 Casper, misalnya dengan `nc.traditional -nzv -w 2 10.83.4.58 5000` dan keluaran `open`/`exit=0`.
 
 ---
 
@@ -335,9 +341,25 @@ COMMIT
 RULES
 ```
 
-Verifikasi dengan [uji Casper](scripts/soal12/soal12-magi-casper-uji.sh) dan [uji Unit-00](scripts/soal12/soal12-unit-00-uji.sh): policy INPUT tetap DROP, ping 8.8.8.8 dan `apt-get update` berhasil, Unit-00 ke TCP 5000 berhasil (pesan di `/tmp/nc_5000.log`), ping masuk tetap gagal. Analisis diturunkan dari kode; keluaran terminal sebelum/sesudah pemulihan masih perlu dilampirkan.
+Verifikasi menggunakan [uji Casper](scripts/soal12/soal12-magi-casper-uji.sh) dan [uji Unit-00](scripts/soal12/soal12-unit-00-uji.sh). Dokumentasi disusun secara kronologis: `160030` memperlihatkan penjelasan script sabotase dan gejala rusak; `160751` memperlihatkan timeout Unit-00 ke TCP 5000; `160945` memperlihatkan kondisi setelah pemulihan. Pada `161013`, TCP 5000 sudah **open**, sedangkan ping masuk tetap **100% loss**. Dengan demikian, pemulihan akses TCP tidak membatalkan pemblokiran ping masuk. Pemeriksaan Casper juga mencakup policy INPUT DROP, ping internet, dan `apt-get update` sesuai script pengujian.
 
-<!-- Screenshot: images/soal12_casper_rusak.png, soal12_casper_pulih.png, soal12_unit00_tcp.png -->
+#### Dokumentasi Pengujian
+
+![Script break_fw.sh dan gejala kerusakan firewall Casper](<images/Screenshot 2026-11-26 160030.png>)
+
+*Gambar 12.1. Script break_fw.sh dan gejala kerusakan firewall Casper (`160030`).*
+
+![Unit-00 mengalami timeout saat mencoba TCP 5000 Casper sebelum pemulihan](<images/Screenshot 2026-11-26 160751.png>)
+
+*Gambar 12.2. Unit-00 mengalami timeout saat mencoba TCP 5000 Casper sebelum pemulihan (`160751`).*
+
+![Kondisi Casper setelah penerapan perbaikan firewall](<images/Screenshot 2026-11-26 160945.png>)
+
+*Gambar 12.3. Kondisi Casper setelah penerapan perbaikan firewall (`160945`).*
+
+![TCP 5000 Casper kembali open, sedangkan ping masuk tetap 100% loss](<images/Screenshot 2026-11-26 161013.png>)
+
+*Gambar 12.4. TCP 5000 Casper kembali open, sedangkan ping masuk tetap 100% loss (`161013`).*
 
 ---
 
@@ -347,7 +369,11 @@ TCP 5000 dan 5001 pada `Magi-Balthasar` (`10.83.4.59`) dibatasi lewat [soal13-ma
 
 ```bash
 iptables -A INPUT -p tcp -m multiport --dports 5000,5001 -j MAGI_PORTS
-iptables -A MAGI_PORTS -s 10.83.4.58 -j ACCEPT   # + 10.83.4.66, .67, .68, 10.83.3.130
+iptables -A MAGI_PORTS -s 10.83.4.58 -j ACCEPT
+iptables -A MAGI_PORTS -s 10.83.4.66 -j ACCEPT
+iptables -A MAGI_PORTS -s 10.83.4.67 -j ACCEPT
+iptables -A MAGI_PORTS -s 10.83.4.68 -j ACCEPT
+iptables -A MAGI_PORTS -s 10.83.3.130 -j ACCEPT
 iptables -A MAGI_PORTS -p tcp -j REJECT --reject-with tcp-reset
 ```
 
@@ -355,9 +381,21 @@ iptables -A MAGI_PORTS -p tcp -j REJECT --reject-with tcp-reset
 
 Listener: [soal13-magi-balthasar-listener.sh](scripts/soal13/soal13-magi-balthasar-listener.sh). Uji per port memakai `nc.traditional -nzv -w 3 10.83.4.59 "$PORT"` dari [Unit-01](scripts/soal13/soal13-unit-01-uji.sh), [Casper](scripts/soal13/soal13-magi-casper-uji.sh), [Lilith](scripts/soal13/soal13-lilith-uji.sh), dan [Melchior](scripts/soal13/soal13-magi-melchior-uji.sh).
 
-Terminal menunjukkan kedua port **LISTEN**, Unit-00 berhasil (`exit=0`), ping internet Balthasar **0% loss**, serta **8 paket ACCEPT dari Unit-01** dan **4 paket REJECT**. Penolakan seketika untuk Lilith dan Melchior perlu dibuktikan lewat screenshot. Bukti akhir: [soal13-magi-balthasar-bukti.sh](scripts/soal13/soal13-magi-balthasar-bukti.sh).
+Gambar `162708` memperlihatkan isi konfigurasi, **Unit-01 berhasil**, dan **Lilith ditolak**. Gambar `162845` memperlihatkan **8 paket ACCEPT dari Unit-01**, **4 paket REJECT**, listener aktif, dan ping internet Balthasar berhasil. Pemeriksaan akhir tersedia pada [soal13-magi-balthasar-bukti.sh](scripts/soal13/soal13-magi-balthasar-bukti.sh).
 
-<!-- Screenshot: images/soal13_unit01_berhasil.png, soal13_lilith_ditolak.png, soal13_melchior_ditolak.png, soal13_balthasar_counter.png -->
+Panel Melchior pada dokumentasi masih menampilkan `nc.traditional: command not found`. Kondisi ini berarti alat penguji belum tersedia, **bukan penolakan oleh firewall**. Counter REJECT yang terlihat tidak dapat dipakai untuk menyatakan Melchior telah ditolak; netcat perlu dipasang, pengujian Melchior diulang, lalu counter diambil kembali.
+
+#### Dokumentasi Pengujian
+
+![Konfigurasi Balthasar, keberhasilan Unit-01, dan penolakan Lilith; panel Melchior masih perlu diuji ulang](<images/Screenshot 2026-11-26 162708.png>)
+
+*Gambar 13.1. Konfigurasi Balthasar, keberhasilan Unit-01, dan penolakan Lilith; panel Melchior masih perlu diuji ulang (`162708`).*
+
+![Counter Balthasar: 8 ACCEPT dan 4 REJECT, listener aktif, serta ping internet berhasil](<images/Screenshot 2026-11-26 162845.png>)
+
+*Gambar 13.2. Counter Balthasar: 8 ACCEPT dan 4 REJECT, listener aktif, serta ping internet berhasil (`162845`).*
+
+> **Bukti yang masih perlu dilengkapi:** Pasang `netcat-traditional` di Melchior melalui script persiapan, jalankan `soal13-magi-melchior-uji.sh`, lalu lampirkan penolakan kedua port dan gambar counter Balthasar setelah pengujian ulang.
 
 ---
 
@@ -384,17 +422,52 @@ iptables -A PEN_STAF -j REJECT
 
 Dummy System ditolak sebelum cek jadwal, Lainnya diterima. Pembatas hanya untuk echo-request dan TCP 80, jadi listener 9000 (soal 17) tidak terpengaruh.
 
-Pada **Kamis, 26 November 2026 pukul 15.56.03 WIB** (`08.56.03 UTC`):
+Pengujian didokumentasikan dalam dua kelompok sesuai catatan kondisi pengujian: **jadwal cocok** (`163839`, `163846`, `163852`) dan **jadwal tidak cocok** (`163934`, `163942`, `163950`). Keterangan kondisi diberikan pada setiap gambar karena tampilan klien belum memperlihatkan mode atau variabel jadwal yang sedang aktif.
 
-| Penguji | Ping | TCP 80 | Kesesuaian |
-| :--- | :--- | :--- | :--- |
-| Unit-01 | Berhasil, 0% loss | `Welcome to Pen-Pen`, `exit=0` | Dalam jam Pilot |
-| Lilith | Ditolak | `Connection refused`, `exit=1` | Belum jam Staf |
-| Spy | Ditolak | `Connection refused`, `exit=1` | Selalu ditolak |
+| Penguji | Jadwal cocok | Jadwal tidak cocok |
+| :--- | :--- | :--- |
+| Unit-01 (Pilot) | Ping/TCP diizinkan | Ping/TCP ditolak |
+| Lilith (Staf) | Ping/TCP diizinkan | Ping/TCP ditolak |
+| Spy (Dummy System) | Ping/TCP ditolak | Ping/TCP ditolak |
+| Melchior (Lainnya) | Belum didokumentasikan | Belum didokumentasikan |
 
-Agar dua kondisi bisa diuji tanpa mengubah jam sistem, script punya mode `bash /root/soal14-pen-pen-fw.sh cocok|tidak|asli` (jadwal cocok sepanjang hari / interval 1 detik 12 jam dari sekarang / jadwal asli). Uji dengan [Unit-01](scripts/soal14/soal14-unit-01-uji.sh), [Lilith](scripts/soal14/soal14-lilith-uji.sh), [Spy](scripts/soal14/soal14-spy-uji.sh), [Melchior](scripts/soal14/soal14-magi-melchior-uji.sh). Mode `cocok`: Unit-01/Lilith diizinkan; `tidak`: keduanya ditolak; Spy selalu ditolak; Melchior selalu diizinkan. Hasil kedua mode perlu dilampirkan. Bukti: [soal14-pen-pen-bukti.sh](scripts/soal14/soal14-pen-pen-bukti.sh).
+Script mendukung mode `cocok`, `tidak`, dan `asli` untuk mengubah nilai variabel tanpa mengubah jam komputer:
 
-<!-- Screenshot: images/soal14_jadwal_asli.png, soal14_jadwal_cocok.png, soal14_jadwal_tidak.png, soal14_lainnya.png -->
+```bash
+bash /root/soal14-pen-pen-fw.sh cocok
+bash /root/soal14-pen-pen-fw.sh tidak
+bash /root/soal14-pen-pen-fw.sh asli
+```
+
+Setiap perintah mode dijalankan terpisah di Pen-Pen, diikuti pengujian dari [Unit-01](scripts/soal14/soal14-unit-01-uji.sh), [Lilith](scripts/soal14/soal14-lilith-uji.sh), [Spy](scripts/soal14/soal14-spy-uji.sh), dan [Melchior](scripts/soal14/soal14-magi-melchior-uji.sh). Bukti waktu dan counter diambil melalui [soal14-pen-pen-bukti.sh](scripts/soal14/soal14-pen-pen-bukti.sh). Mode `asli` digunakan untuk mengembalikan jadwal sesudah pengujian.
+
+#### Dokumentasi Pengujian
+
+![Kondisi jadwal cocok — dokumentasi pengujian klien 1 dari 3](<images/Screenshot 2026-11-26 163839.png>)
+
+*Gambar 14.1. Kondisi jadwal cocok — dokumentasi pengujian klien 1 dari 3 (`163839`).*
+
+![Kondisi jadwal cocok — dokumentasi pengujian klien 2 dari 3](<images/Screenshot 2026-11-26 163846.png>)
+
+*Gambar 14.2. Kondisi jadwal cocok — dokumentasi pengujian klien 2 dari 3 (`163846`).*
+
+![Kondisi jadwal cocok — dokumentasi pengujian klien 3 dari 3](<images/Screenshot 2026-11-26 163852.png>)
+
+*Gambar 14.3. Kondisi jadwal cocok — dokumentasi pengujian klien 3 dari 3 (`163852`).*
+
+![Kondisi jadwal tidak cocok — dokumentasi pengujian klien 1 dari 3](<images/Screenshot 2026-11-26 163934.png>)
+
+*Gambar 14.4. Kondisi jadwal tidak cocok — dokumentasi pengujian klien 1 dari 3 (`163934`).*
+
+![Kondisi jadwal tidak cocok — dokumentasi pengujian klien 2 dari 3](<images/Screenshot 2026-11-26 163942.png>)
+
+*Gambar 14.5. Kondisi jadwal tidak cocok — dokumentasi pengujian klien 2 dari 3 (`163942`).*
+
+![Kondisi jadwal tidak cocok — dokumentasi pengujian klien 3 dari 3](<images/Screenshot 2026-11-26 163950.png>)
+
+*Gambar 14.6. Kondisi jadwal tidak cocok — dokumentasi pengujian klien 3 dari 3 (`163950`).*
+
+> **Bukti yang masih perlu dilengkapi:** Pengujian Melchior sebagai kategori Lainnya pada kedua mode, keluaran `date`/`date -u`, serta mode atau nilai variabel aktif di Pen-Pen. Label kondisi pada gambar mengikuti catatan pengujian; label tersebut belum menggantikan tampilan mode dan waktu dari node.
 
 ---
 
@@ -410,11 +483,36 @@ iptables -A PING_NERV -j DROP
 
 Modul `limit` (token bucket) menerima rata-rata **5 paket/detik**; sisanya jatuh ke DROP. Ping keluar Tokyo3-Core dan echo-reply-nya tidak terkena pembatas ini.
 
-Dari Lilith, [soal15-lilith-uji.sh](scripts/soal15/soal15-lilith-uji.sh) membandingkan `ping -i 0.1 -c 50 -W 1 10.83.4.106` (rapat) dan `ping -i 3 -c 5 -W 1 10.83.4.106` (lambat). Di Tokyo3-Core, [soal15-tokyo3-core-bukti.sh](scripts/soal15/soal15-tokyo3-core-bukti.sh) menampilkan counter dan ping keluar. Target: ping rapat kehilangan sebagian paket dan counter DROP naik; ping lambat tanpa loss; ping keluar tetap berhasil.
+Dari Lilith, [soal15-lilith-uji.sh](scripts/soal15/soal15-lilith-uji.sh) membandingkan `ping -i 0.1 -c 50 -W 1 10.83.4.106` (rapat) dan `ping -i 3 -c 5 -W 1 10.83.4.106` (lambat). Di Tokyo3-Core, [soal15-tokyo3-core-bukti.sh](scripts/soal15/soal15-tokyo3-core-bukti.sh) menampilkan counter dan ping keluar.
 
-Hook `icmptype 8` ke `PING_NERV` tercatat mengenai **55 paket**, tetapi bukti persentase loss, counter DROP, dan ping keluar masih perlu dilampirkan.
+| Pengujian | Hasil terdokumentasi | Gambar |
+| :--- | :--- | :--- |
+| Ping rapat | **50% packet loss** | `164320` |
+| Pemeriksaan counter | Counter pembuangan menunjukkan paket terkena pembatas | `164338` |
+| Ping lambat | **0% packet loss** | `164346` |
+| Ping keluar Tokyo3-Core | Berhasil | `164353` |
 
-<!-- Screenshot: images/soal15_lilith_ping_cepat.png, soal15_lilith_ping_lambat.png, soal15_tokyo3_counter.png -->
+Rangkaian ini menunjukkan paket berlebih dibuang, sedangkan ping lambat dan ping yang dimulai Tokyo3-Core tetap bekerja.
+
+Bukti ping rapat, counter, ping lambat, dan ping keluar sudah tersedia dalam empat gambar berikut.
+
+#### Dokumentasi Pengujian
+
+![Ping rapat dari Lilith mengalami 50% packet loss](<images/Screenshot 2026-11-26 164320.png>)
+
+*Gambar 15.1. Ping rapat dari Lilith mengalami 50% packet loss (`164320`).*
+
+![Counter pembatas ping Tokyo3-Core setelah pengujian ping rapat](<images/Screenshot 2026-11-26 164338.png>)
+
+*Gambar 15.2. Counter pembatas ping Tokyo3-Core setelah pengujian ping rapat (`164338`).*
+
+![Ping lambat dari Lilith berhasil dengan 0% packet loss](<images/Screenshot 2026-11-26 164346.png>)
+
+*Gambar 15.3. Ping lambat dari Lilith berhasil dengan 0% packet loss (`164346`).*
+
+![Tokyo3-Core tetap dapat melakukan ping keluar](<images/Screenshot 2026-11-26 164353.png>)
+
+*Gambar 15.4. Tokyo3-Core tetap dapat melakukan ping keluar (`164353`).*
 
 ---
 
@@ -430,9 +528,19 @@ iptables -I INPUT 1 -s 10.83.4.51 -p tcp -m multiport --dports 22,23,3306 -j SCA
 
 LOG tidak menghentikan pemrosesan, jadi diikuti REJECT (TCP RST). Script memakai `iptables -C` agar hook tidak ganda, dan `-p tcp` pada REJECT diperlukan (seperti soal 13). Port 80 (`Welcome to Tokyo3-Core`) dan 8080 (`syifa imutz`) dinyalakan lewat [soal16-tokyo3-core-listener.sh](scripts/soal16/soal16-tokyo3-core-listener.sh).
 
-Hasil [soal16-dummy-plug-uji.sh](scripts/soal16/soal16-dummy-plug-uji.sh): port 22, 23, 3306 → `Connection refused` dalam 0,002–0,003 detik (`exit=1`); port 80 dan 8080 menjawab normal. [soal16-tokyo3-core-bukti.sh](scripts/soal16/soal16-tokyo3-core-bukti.sh) menunjukkan **LOG 3 paket/180 byte** (prefix `SCAN-NERV:`) dan **REJECT 3 paket/180 byte**; counter dipakai karena log kernel bisa tidak terlihat dari container. Uji klien lain: [soal16-lilith-uji.sh](scripts/soal16/soal16-lilith-uji.sh) (screenshot perlu dilampirkan).
+Hasil [soal16-dummy-plug-uji.sh](scripts/soal16/soal16-dummy-plug-uji.sh): port 22, 23, 3306 → `Connection refused` dalam 0,002–0,003 detik (`exit=1`); port 80 dan 8080 menjawab normal. [soal16-tokyo3-core-bukti.sh](scripts/soal16/soal16-tokyo3-core-bukti.sh) menunjukkan **LOG 3 paket/180 byte** (prefix `SCAN-NERV:`) dan **REJECT 3 paket/180 byte**; counter dipakai karena log kernel bisa tidak terlihat dari container. Dokumentasi `165118` digunakan untuk pengujian Dummy-Plug, sedangkan `165136` menunjukkan counter LOG/REJECT. Akses dari klien lain belum ditunjukkan oleh dua gambar tersebut; [soal16-lilith-uji.sh](scripts/soal16/soal16-lilith-uji.sh) masih perlu didokumentasikan.
 
-<!-- Screenshot: images/soal16_dummy_plug_test.png, soal16_scan_counter.png, soal16_lilith_normal.png -->
+#### Dokumentasi Pengujian
+
+![Pengujian Dummy-Plug: tiga port sensitif ditolak cepat dan layanan yang diperbolehkan diuji](<images/Screenshot 2026-11-26 165118.png>)
+
+*Gambar 16.1. Pengujian Dummy-Plug: tiga port sensitif ditolak cepat dan layanan yang diperbolehkan diuji (`165118`).*
+
+![Counter LOG dan REJECT masing-masing 3 paket/180 byte dengan prefix SCAN-NERV:](<images/Screenshot 2026-11-26 165136.png>)
+
+*Gambar 16.2. Counter LOG dan REJECT masing-masing 3 paket/180 byte dengan prefix SCAN-NERV: (`165136`).*
+
+> **Bukti yang masih perlu dilengkapi:** Lilith berhasil menerima respons TCP 80 dan 8080 Tokyo3-Core melalui `soal16-lilith-uji.sh`.
 
 ---
 
@@ -456,9 +564,25 @@ printf 'BUKTI-SOAL17-DARI-CASPER\n' | nc.traditional -n -w 3 -q 1 10.83.4.82 900
 ping -c 3 -W 1 10.83.4.82
 ```
 
-Di Fuyutsuki ([soal17-fuyutsuki-bukti.sh](scripts/soal17/soal17-fuyutsuki-bukti.sh)): `conntrack -L -p tcp -s 10.83.4.58 -d 10.83.4.82` serta `iptables -t nat -vnL NERV17_PRE` / `NERV17_POST`. Target: pesan hanya di log Pen-Pen (bukan Zeruel), ping berhasil, counter NAT naik, conntrack menunjukkan Casper → Zeruel dan balasan Pen-Pen → `10.83.4.161`. [Capture Casper](scripts/soal17/soal17-magi-casper-capture.sh) dapat menunjukkan SYN-ACK dari `10.83.4.82:9000`. Keluarannya belum tersedia, sehingga keberhasilan belum dinyatakan sebagai hasil terukur.
+Di Fuyutsuki ([soal17-fuyutsuki-bukti.sh](scripts/soal17/soal17-fuyutsuki-bukti.sh)): `conntrack -L -p tcp -s 10.83.4.58 -d 10.83.4.82` serta `iptables -t nat -vnL NERV17_PRE` / `NERV17_POST`. Dokumentasi `165907` memperlihatkan **conntrack dan counter NAT**. Pesan pengujian tampak pada log Pen-Pen (`165956`), sedangkan log Zeruel kosong (`165959`). Ketiga gambar mendokumentasikan sisi router dan penerima dari pengalihan koneksi.
 
-<!-- Screenshot: images/soal17_casper_kirim.png, soal17_penpen_log.png, soal17_zeruel_log.png, soal17_fuyutsuki_conntrack.png, soal17_casper_balasan.png -->
+Bukti dari sisi Casper masih perlu ditambahkan: perintah mengirim ke IP Zeruel, ping yang tetap berhasil, dan alamat sumber balasan yang tetap terlihat sebagai Zeruel. [Capture Casper](scripts/soal17/soal17-magi-casper-capture.sh) dapat menunjukkan paket balasan dari `10.83.4.82:9000`; keberadaan gambar conntrack tidak menggantikan bukti tampilan balasan pada pengirim.
+
+#### Dokumentasi Pengujian
+
+![Tabel conntrack dan counter NAT pada Fuyutsuki](<images/Screenshot 2026-11-26 165907.png>)
+
+*Gambar 17.1. Tabel conntrack dan counter NAT pada Fuyutsuki (`165907`).*
+
+![Pesan pengujian diterima pada log Pen-Pen](<images/Screenshot 2026-11-26 165956.png>)
+
+*Gambar 17.2. Pesan pengujian diterima pada log Pen-Pen (`165956`).*
+
+![Log Zeruel kosong untuk pesan yang dialihkan](<images/Screenshot 2026-11-26 165959.png>)
+
+*Gambar 17.3. Log Zeruel kosong untuk pesan yang dialihkan (`165959`).*
+
+> **Bukti yang masih perlu dilengkapi:** Casper mengirim ke `10.83.4.82:9000`, ping Casper ke Zeruel berhasil, dan capture balasan yang terlihat bersumber dari IP Zeruel.
 
 ---
 
@@ -473,22 +597,29 @@ iptables -A ZONA_NERV -j DROP
 iptables -I FORWARD 1 -i eth0 -j ZONA_NERV
 ```
 
-Rule pertama mengizinkan balasan koneksi dari dalam zona, kedua memberi pengecualian ping bagi subnet Terminal, sisanya dibuang. Pencocokan arah `eth0` membuat subnet luar baru otomatis terkena pembatasan. Policy FORWARD ACCEPT tetap aman karena paket dari `eth0` selalu diputuskan di chain khusus, sedangkan paket yang dimulai dari Monolith/Radar tidak lewat `eth0`. Script memakai `iptables -C` agar hook tidak duplikat.
+Rule pertama mengizinkan balasan koneksi dari dalam zona, kedua memberi pengecualian ping bagi subnet Terminal, sisanya dibuang. Pencocokan arah `eth0` membuat subnet luar baru otomatis terkena pembatasan. Policy FORWARD ACCEPT tetap dapat digunakan karena paket yang masuk dari `eth0` selalu diputuskan di chain khusus, sedangkan paket yang dimulai dari Monolith/Radar tidak masuk melalui `eth0`. Script memakai `iptables -C` agar hook tidak duplikat.
 
 Target uji: Casper (Terminal) berhasil ping Zeruel dan Radar-Array; Lilith (luar zona) gagal; Zeruel dan Radar-Array tetap bisa ping Lilith dan internet beserta balasannya. Script: [Casper](scripts/soal18/soal18-magi-casper-uji.sh), [Lilith](scripts/soal18/soal18-lilith-uji.sh), [Zeruel](scripts/soal18/soal18-zeruel-uji.sh), [Radar-Array](scripts/soal18/soal18-radar-array-uji.sh). Terminal diuji dengan ping karena TCP Casper ke Zeruel masih dipengaruhi soal 17.
 
-Hasil [soal18-shigeru-bukti.sh](scripts/soal18/soal18-shigeru-bukti.sh):
+Dokumentasi `171146` memperlihatkan **Casper berhasil** mengakses zona dengan ping; `171200` memperlihatkan **Lilith gagal**; dan `171224` memperlihatkan **Zeruel berhasil memulai koneksi keluar**. Ketiganya sesuai dengan pengecualian Terminal, pemblokiran koneksi baru dari luar, dan izin koneksi yang dimulai dari zona.
 
-| Aturan | Paket | Byte |
-| :--- | :--- | :--- |
-| FORWARD `eth0` → `ZONA_NERV` | 27 | 2268 |
-| ACCEPT `ESTABLISHED,RELATED` | 14 | 1176 |
-| ACCEPT echo-request Terminal | 4 | 336 |
-| DROP | 9 | 756 |
+Pengujian Radar-Array dan gambar counter Shigeru belum termasuk dalam rangkaian ini. Counter dapat diambil menggunakan [soal18-shigeru-bukti.sh](scripts/soal18/soal18-shigeru-bukti.sh), setelah seluruh penguji selesai dijalankan.
 
-Counter membuktikan ketiga jalur keputusan terpakai; screenshot ping tiap penguji diperlukan untuk menghubungkannya dengan asal dan tujuan.
+#### Dokumentasi Pengujian
 
-<!-- Screenshot: images/soal18_casper.png, soal18_lilith.png, soal18_zona_keluar.png, soal18_shigeru_counter.png -->
+![Casper dari subnet Terminal berhasil melakukan pengujian ping ke zona sensitif](<images/Screenshot 2026-11-26 171146.png>)
+
+*Gambar 18.1. Casper dari subnet Terminal berhasil melakukan pengujian ping ke zona sensitif (`171146`).*
+
+![Lilith dari luar zona ditolak saat melakukan pengujian ping](<images/Screenshot 2026-11-26 171200.png>)
+
+*Gambar 18.2. Lilith dari luar zona ditolak saat melakukan pengujian ping (`171200`).*
+
+![Zeruel tetap berhasil memulai koneksi ke luar zona dan menerima balasannya](<images/Screenshot 2026-11-26 171224.png>)
+
+*Gambar 18.3. Zeruel tetap berhasil memulai koneksi ke luar zona dan menerima balasannya (`171224`).*
+
+> **Bukti yang masih perlu dilengkapi:** Pengujian Radar-Array serta counter FORWARD dan ZONA_NERV di Shigeru setelah pengujian.
 
 ---
 
@@ -496,19 +627,30 @@ Counter membuktikan ketiga jalur keputusan terpakai; screenshot ping tiap penguj
 
 Armisael (`10.83.4.83`) dan Zeruel (`10.83.4.82`) satu Switch-Monolith, sehingga blokir di Shigeru tidak memutus jalur langsung. Metode: **Suspend GNS3** pada kabel **Armisael ↔ Switch-Monolith**: di luar Armisael, berlaku dua arah, dan node tetap menyala untuk diperiksa lewat console. Ini isolasi link GNS3, bukan rule iptables di Armisael.
 
-Listener TCP 9000: [Armisael](scripts/soal19/soal19-armisael-listener.sh), [Zeruel](scripts/soal19/soal19-zeruel-listener.sh), [Lilith](scripts/soal19/soal19-lilith-listener.sh). Baseline ([Armisael](scripts/soal19/soal19-armisael-baseline.sh), [Zeruel](scripts/soal19/soal19-zeruel-uji.sh) `sebelum`): Armisael ke Zeruel serta Zeruel ke internet (TCP 53) dan Lilith (TCP 9000) semuanya berhasil, ping 0% loss.
+Listener TCP 9000: [Armisael](scripts/soal19/soal19-armisael-listener.sh), [Zeruel](scripts/soal19/soal19-zeruel-listener.sh), [Lilith](scripts/soal19/soal19-lilith-listener.sh). Baseline menggunakan [script Armisael](scripts/soal19/soal19-armisael-baseline.sh) dan [script Zeruel](scripts/soal19/soal19-zeruel-uji.sh) dengan argumen `sebelum`. Listener aktif dan baseline sebelum isolasi masih perlu dilampirkan dalam dokumentasi gambar agar kondisi awal dapat dibandingkan dengan kondisi setelah isolasi.
 
 Setelah klik kanan kabel → **Suspend**, jalankan [soal19-armisael-uji.sh](scripts/soal19/soal19-armisael-uji.sh) dan ulangi uji Zeruel dengan `sesudah`:
 
-| Sumber | Tujuan | Target |
+| Sumber | Tujuan | Status bukti |
 | :--- | :--- | :--- |
-| Armisael | Internet, Zeruel, Lilith, gateway `10.83.4.81` | Gagal (ping dan TCP) |
-| Zeruel | Internet dan Lilith | Tetap berhasil |
-| Zeruel | Armisael | Gagal, membuktikan arah masuk diblokir |
+| Armisael | Ping dan TCP ke internet, Zeruel, serta Lilith | Gagal; terdokumentasi pada `172505` |
+| Armisael | Ping gateway `10.83.4.81` | Gagal; bagian dari pengujian Armisael |
+| Zeruel | Ping dan TCP ke internet serta Lilith setelah isolasi | Belum dilampirkan; seharusnya tetap berhasil |
+| Zeruel | Ping dan TCP ke Armisael setelah isolasi | Belum dilampirkan; seharusnya gagal |
 
-Keluaran sesudah Suspend dan gambar status link belum tersedia, sehingga baseline tidak boleh dianggap bukti isolasi. Listener Armisael seharusnya tetap LISTEN saat link disuspensi.
+Gambar `172454` mendokumentasikan metode Suspend link pada topologi; `172505` mendokumentasikan kegagalan seluruh pengujian Armisael. Kedua gambar belum membuktikan bahwa Zeruel tetap normal dan arah masuk Armisael juga terblokir. Listener Armisael seharusnya tetap LISTEN saat link disuspensi.
 
-<!-- Screenshot: images/soal19_listener.png, soal19_link_suspend.png, soal19_armisael_gagal.png, soal19_zeruel_normal.png, soal19_arah_masuk.png -->
+#### Dokumentasi Pengujian
+
+![Metode isolasi dari luar Armisael menggunakan Suspend pada link GNS3](<images/Screenshot 2026-11-26 172454.png>)
+
+*Gambar 19.1. Metode isolasi dari luar Armisael menggunakan Suspend pada link GNS3 (`172454`).*
+
+![Armisael gagal mengakses tujuan pengujian setelah link diisolasi](<images/Screenshot 2026-11-26 172505.png>)
+
+*Gambar 19.2. Armisael gagal mengakses tujuan pengujian setelah link diisolasi (`172505`).*
+
+> **Bukti yang masih perlu dilengkapi:** Listener TCP 9000 dan baseline sebelum isolasi; Zeruel tetap dapat mengakses internet/Lilith setelah isolasi; serta Zeruel gagal ping/TCP ke Armisael.
 
 ---
 
@@ -533,7 +675,7 @@ ip route replace 10.83.4.72/29 via 10.83.4.166 dev eth3
 [soal20-uji-pemulihan.sh](scripts/soal20/soal20-uji-pemulihan.sh) dijalankan di tiap node (`bash /root/soal20-uji-pemulihan.sh fuyutsuki|magi-casper|tokyo3-core`, setelah `siapkan`) dengan urutan:
 
 1. Simpan rule (`iptables-save` ke `/root/<nama>.rules`) beserta keluaran awal filter, NAT, dan rute.
-2. Bersihkan rule dan user-defined chain pada `raw`, `mangle`, `nat`, `filter`, `security` (policy sementara ACCEPT).
+2. Bersihkan rule dan user-defined chain pada tabel `raw`, `mangle`, `nat`, `filter`, dan `security` yang tersedia (policy sementara ACCEPT).
 3. Hapus default route (di Fuyutsuki juga `10.83.3.192/27` dan `10.83.4.72/29`); connected route dipertahankan.
 4. Pulihkan dengan `iptables-restore` (tanpa `--noflush`) lalu `/root/<nama>.sh`.
 5. Simpan hasil putaran 1, ulangi untuk putaran 2, lalu bandingkan dengan kondisi awal dan antarputaran.
@@ -554,6 +696,36 @@ Jumlah baris putaran 1 dan 2 harus sama pada node yang sama dan `diff` harus kos
 | Magi-Casper | Ping internet dan `apt-get update` berhasil; TCP 5000 dari Unit-00 berhasil; ping masuk ditolak |
 | Tokyo3-Core | Pembatas ping soal 15 bekerja; scan soal 16 ditolak dan dicatat; layanan 80/8080 menjawab |
 
-Berkas `.before.*`, `.r1.*`, `.r2.*`, dan `magi-casper.rules` sudah terlihat di console Casper, tetapi jumlah baris, hasil perbandingan ketiga node, dan uji fungsi belum dilampirkan, sehingga belum ada klaim bahwa seluruh pemulihan lulus.
+Dokumentasi `173118`, `173126`, dan `173132` memperlihatkan dua putaran pemulihan pada tiga node pilihan dengan **jumlah baris yang identik antara putaran pertama dan kedua**. Dokumentasi `173234` menunjukkan fungsi pengalihan NAT Fuyutsuki tetap berjalan sesudah pemulihan.
 
-<!-- Screenshot: images/soal20_fuyutsuki_dua_putaran.png, soal20_casper_dua_putaran.png, soal20_tokyo3_dua_putaran.png, soal20_fungsi_pulih.png -->
+| Aspek verifikasi | Status dokumentasi |
+| :--- | :--- |
+| Dua putaran pada Fuyutsuki, Casper, dan Tokyo3-Core | Terdokumentasi pada tiga gambar pemulihan |
+| Jumlah baris putaran pertama dan kedua | Identik pada dokumentasi yang dipilih |
+| Fungsi NAT Fuyutsuki setelah pemulihan | Terdokumentasi pada `173234` |
+| Perbandingan isi menggunakan `diff` | Keluaran/perintah pemeriksaan perlu dilampirkan |
+| Fungsi Casper setelah pemulihan | Perlu dilampirkan |
+| Fungsi Tokyo3-Core setelah pemulihan | Perlu dilampirkan |
+
+Kesamaan jumlah baris belum cukup untuk membuktikan isi rule dan rute sama. Tampilkan perintah `diff` dan hasil tanpa perbedaan untuk filter, NAT, serta rute; lalu ulangi uji fungsi Casper dan Tokyo3-Core sebelum menyatakan seluruh verifikasi pemulihan lengkap.
+
+#### Dokumentasi Pengujian
+
+![Dokumentasi pemulihan dua putaran pada node pilihan — gambar 1 dari 3](<images/Screenshot 2026-11-26 173118.png>)
+
+*Gambar 20.1. Dokumentasi pemulihan dua putaran pada node pilihan — gambar 1 dari 3 (`173118`).*
+
+![Dokumentasi pemulihan dua putaran pada node pilihan — gambar 2 dari 3](<images/Screenshot 2026-11-26 173126.png>)
+
+*Gambar 20.2. Dokumentasi pemulihan dua putaran pada node pilihan — gambar 2 dari 3 (`173126`).*
+
+![Dokumentasi pemulihan dua putaran pada node pilihan — gambar 3 dari 3](<images/Screenshot 2026-11-26 173132.png>)
+
+*Gambar 20.3. Dokumentasi pemulihan dua putaran pada node pilihan — gambar 3 dari 3 (`173132`).*
+
+![Fungsi pengalihan NAT Fuyutsuki tetap berjalan setelah pemulihan](<images/Screenshot 2026-11-26 173234.png>)
+
+*Gambar 20.4. Fungsi pengalihan NAT Fuyutsuki tetap berjalan setelah pemulihan (`173234`).*
+
+> **Bukti yang masih perlu dilengkapi:** Perintah dan hasil `diff` filter/NAT/rute; uji Casper berupa ping internet, apt update, TCP 5000, dan penolakan ping masuk; uji Tokyo3-Core berupa pembatas ping, penolakan/pencatatan scan, serta layanan 80/8080.
+
